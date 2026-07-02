@@ -1,0 +1,41 @@
+server:
+  port: 8084
+
+spring:
+  application:
+    name: reconciliation-service
+  datasource:
+    url: jdbc:postgresql://localhost:5432/ledgerflow
+    username: ledgerflow
+    password: ledgerflow
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+      pool-name: reconciliation-hikari
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate.jdbc.time_zone: UTC
+  cloud:
+    aws:
+      region:
+        static: us-east-1
+      credentials:
+        access-key: test
+        secret-key: test
+      sns:
+        endpoint: http://localhost:4566
+      sqs:
+        endpoint: http://localhost:4566
+
+logging:
+  level:
+    com.ledgerflow: INFO
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
