@@ -1,0 +1,164 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch: {}
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  AWS_ACCESS_KEY_ID: test
+  AWS_SECRET_ACCESS_KEY: test
+  AWS_DEFAULT_REGION: us-east-1
+
+jobs:
+  build:
+    name: Build & unit test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Build all modules
+        run: mvn -B clean verify
+
+      - name: Upload service jars
+        uses: actions/upload-artifact@v4
+        with:
+          name: service-jars
+          path: |
+            */target/*.jar
+            !*/target/*-sources.jar
+          retention-days: 7
+
+  integration-smoke-test:
+    name: Integration smoke test (Postgres + LocalStack)
+    needs: build
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: ledgerflow
+          POSTGRES_USER: ledgerflow
+          POSTGRES_PASSWORD: ledgerflow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ledgerflow"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      localstack:
+        image: localstack/localstack:3
+        env:
+          SERVICES: sns,sqs
+          DEFAULT_REGION: us-east-1
+        ports:
+          - 4566:4566
+        options: >-
+          --health-cmd "curl -f http://localhost:4566/_localstack/health"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download service jars
+        uses: actions/download-artifact@v4
+        with:
+          name: service-jars
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Run Flyway migrations
+        run: |
+          docker run --rm --network host \
+            -v "${{ github.workspace }}/db/migration:/flyway/sql" \
+            flyway/flyway:10-alpine \
+            -url=jdbc:postgresql://localhost:5432/ledgerflow -user=ledgerflow -password=ledgerflow \
+            -connectRetries=10 migrate
+
+      - name: Verify seed data landed
+        run: |
+          count=$(docker run --rm --network host -e PGPASSWORD=ledgerflow postgres:16-alpine \
+            psql -h localhost -U ledgerflow -d ledgerflow -tA -c "select count(*) from accounts;")
+          echo "accounts row count: $count"
+          test "$count" -eq 5
+
+      - name: Provision SNS topics / SQS queues on LocalStack
+        run: AWS_ENDPOINT_URL=http://localhost:4566 ./scripts/localstack-init.sh
+
+      - name: Verify SNS/SQS resources were provisioned
+        run: |
+          topics=$(aws --endpoint-url=http://localhost:4566 sns list-topics --output text)
+          echo "$topics" | grep -q "transactions-raw"
+          echo "$topics" | grep -q "transactions-enriched.fifo"
+
+          queues=$(aws --endpoint-url=http://localhost:4566 sqs list-queues --output text)
+          echo "$queues" | grep -q "validation-sub"
+          echo "$queues" | grep -q "reconciliation-sub.fifo"
+
+      - name: Boot ingestion-service
+        run: |
+          nohup java -jar ingestion-service/target/ingestion-service.jar > ingestion.log 2>&1 &
+          echo $! > ingestion.pid
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:8081/actuator/health >/dev/null 2>&1; then
+              echo "ingestion-service is up"
+              break
+            fi
+            sleep 1
+          done
+
+      - name: Submit a transaction and confirm it fans out to validation-sub
+        run: |
+          response=$(curl -sf -X POST http://localhost:8081/transactions \
+            -H 'Content-Type: application/json' \
+            -d '{"accountNumber":"ACC-1001","amount":100.00,"currency":"USD"}')
+          echo "ingestion response: $response"
+          transaction_id=$(echo "$response" | jq -r '.transactionId')
+          test -n "$transaction_id" && test "$transaction_id" != "null"
+
+          queue_url=$(aws --endpoint-url=http://localhost:4566 sqs get-queue-url \
+            --queue-name validation-sub --query QueueUrl --output text)
+
+          found=""
+          for i in $(seq 1 10); do
+            message=$(aws --endpoint-url=http://localhost:4566 sqs receive-message \
+              --queue-url "$queue_url" --max-number-of-messages 10 --wait-time-seconds 2 --output json || echo '{}')
+            if echo "$message" | jq -e --arg id "$transaction_id" \
+                 '.Messages[]?.Body | fromjson | select(.transactionId == $id)' >/dev/null 2>&1; then
+              found="yes"
+              break
+            fi
+            sleep 1
+          done
+          test -n "$found"
+          echo "confirmed transaction $transaction_id reached validation-sub"
+
+      - name: Dump ingestion-service logs on failure
+        if: failure()
+        run: cat ingestion.log || true
+
+      - name: Stop ingestion-service
+        if: always()
+        run: kill "$(cat ingestion.pid)" 2>/dev/null || true

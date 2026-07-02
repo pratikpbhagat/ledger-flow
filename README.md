@@ -85,6 +85,19 @@ Watch the service logs to follow the transaction through validation → enrichme
 reconciliation. Submitting the same `transactionId` again exercises the idempotency path — the
 second delivery should be logged and skipped rather than double-written.
 
+## CI
+
+`.github/workflows/ci.yml` runs on every push/PR to `main`:
+- **build** — `mvn clean verify` across all modules, uploads the packaged jars as a build artifact.
+- **integration-smoke-test** — spins up real Postgres + LocalStack service containers, applies
+  the Flyway migrations, provisions the SNS topics/SQS queues via `scripts/localstack-init.sh`,
+  boots `ingestion-service` against them, and confirms a submitted transaction actually reaches
+  the `validation-sub` queue. This is the check that catches wiring bugs the module-level
+  `mvn compile` can't (it's what caught the `spring-boot-maven-plugin` repackage binding being
+  missing, before this workflow existed).
+
+There's no deploy stage yet since there's no Terraform/CDK defined - see below.
+
 ## What's scaffolded vs. not yet built
 
 Built: schema + seed data, all six services wired end-to-end, FIFO ordering where it matters,

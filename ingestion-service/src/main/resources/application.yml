@@ -17,3 +17,9 @@ spring:
 logging:
   level:
     com.ledgerflow: INFO
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
