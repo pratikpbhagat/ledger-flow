@@ -45,8 +45,10 @@ create_queue_with_dlq() {
   local dlq_arn
   dlq_arn=$("${AWS_CMD[@]}" sqs get-queue-attributes --queue-url "$dlq_url" --attribute-names QueueArn --query 'Attributes.QueueArn' --output text)
 
+  # Escaped so it survives being embedded as a *string value* inside queue_attrs below -
+  # RedrivePolicy's value is itself JSON, so its quotes must be backslash-escaped.
   local redrive_policy
-  redrive_policy=$(printf '{\"deadLetterTargetArn\":\"%s\",\"maxReceiveCount\":\"%s\"}' "$dlq_arn" "$MAX_RECEIVE_COUNT")
+  redrive_policy=$(printf '{\\\"deadLetterTargetArn\\\":\\\"%s\\\",\\\"maxReceiveCount\\\":\\\"%s\\\"}' "$dlq_arn" "$MAX_RECEIVE_COUNT")
 
   local queue_attrs
   if [[ "$fifo" == "true" ]]; then
