@@ -11,6 +11,11 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY below are LocalStack's documented dummy values ("test"),
+# not real credentials - safe to hardcode since they only authenticate against the in-CI
+# LocalStack container. If a real deploy stage is added (see docs/design.md AWS Resource Choices),
+# swap these for GitHub Actions secrets or, better, OIDC role assumption - never real long-lived
+# keys committed here.
 env:
   AWS_ACCESS_KEY_ID: test
   AWS_SECRET_ACCESS_KEY: test
