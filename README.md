@@ -108,9 +108,3 @@ Not yet built (natural next steps, see `docs/design.md` §7-9):
   via `scripts/localstack-init.sh`)
 - An automated idempotency/redelivery test harness
 - A deliberate load/failure test (kill a service mid-processing, send malformed data)
-
-**Note on this session:** the code was verified by compiling every module (`mvn clean install`
-succeeds and produces a runnable jar per service), but a live `docker compose up` end-to-end run
-was not performed here — this sandbox's egress policy blocks the Docker Hub host needed to pull
-the `postgres` and `localstack` images. Run the steps above on a machine with normal Docker Hub
-access to verify the full pipeline.
