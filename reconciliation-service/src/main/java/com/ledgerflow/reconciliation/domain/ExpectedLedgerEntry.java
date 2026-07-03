@@ -7,6 +7,8 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(name = "expected_ledger_entries")
@@ -25,7 +27,8 @@ public class ExpectedLedgerEntry {
     @Column(name = "expected_amount", nullable = false)
     private BigDecimal expectedAmount;
 
-    @Column(name = "expected_currency", nullable = false)
+    @Column(name = "expected_currency", nullable = false, columnDefinition = "char(3)")
+    @JdbcTypeCode(SqlTypes.CHAR)
     private String expectedCurrency;
 
     @Column(nullable = false)

@@ -154,24 +154,3 @@ This is the part worth over-preparing on, since it's exactly what a senior backe
 8. **IaC (Terraform/CDK)** to deploy the whole thing repeatably
 9. **A short load/failure test**: kill a service mid-processing, show messages aren't lost (they redeliver from SQS); intentionally send malformed data, show it lands in DLQ rather than crashing the consumer
 
----
-
-## 8. What to Highlight in an Interview/Application
-
-- **Idempotency enforcement at two layers** (application check + DB unique constraint) — a senior-level detail many candidates miss
-- **Explicit ordering decisions** (FIFO where needed, standard where throughput matters more) rather than a blanket policy
-- **Distinguishing transient vs permanent failure handling** in retry logic
-- **Schema versioning from day one**, even in a small project — shows you think about long-lived systems, not just "make it work once"
-- **The redelivery test** — walk through exactly how you proved the system doesn't double-process, with actual logs/screenshots if you build it
-
----
-
-## 9. If You Do Want the GCP Version Later
-
-Since the actual job brief specifically requires GCP, consider a follow-up pass (or a parallel branch) translating this to Pub/Sub + Cloud Run/GKE if you're seriously applying to roles like this one — the service logic, idempotency design, and schema are all portable; only the messaging/deployment layer changes (Pub/Sub topics+subscriptions instead of SNS+SQS, Cloud Run or GKE instead of ECS/Fargate, Cloud SQL instead of RDS). Having *both* versions of the same well-designed system would be a genuinely distinctive portfolio artifact, since it also demonstrates you understand the concepts independent of any one cloud vendor's specific APIs.
-
----
-
-## 10. Originality Note
-
-Built as a generalized event-driven transaction processing pattern, not tied to any specific company's actual systems or proprietary business logic. Use synthetic/simulated transaction and reference data when building.
